@@ -1,0 +1,13 @@
+{
+  "date_range": {
+    "start": "1996-07-26",
+    "end": "2026-07-24"
+  },
+  "valid_trading_days_expected": 7547,
+  "clean_rows": 7546,
+  "flagged_total": 2,
+  "flagged_counts": {
+    "value_present_on_non_trading_day": 1,
+    "empty_value_on_trading_day": 1
+  }
+}
