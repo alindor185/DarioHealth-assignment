@@ -54,7 +54,7 @@ The test suite (`tests/`) was written by Claude largely on autopilot, given a br
 
 1. Create and activate a virtual environment:
    ```
-   python -m venv .venv
+   python3 -m venv .venv
    source .venv/bin/activate
    ```
 2. Install dependencies:
@@ -63,7 +63,7 @@ The test suite (`tests/`) was written by Claude largely on autopilot, given a br
    ```
 3. Run the ETL pipeline to fetch and process data:
    ```
-   python etl.py
+   python3 etl.py
    ```
 4. Launch the Streamlit app:
    ```
