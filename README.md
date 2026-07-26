@@ -18,6 +18,38 @@ processing it through an ETL pipeline, and presenting insights in an interactive
 └── tests/                  # Tests
 ```
 
+## Architecture
+
+`etl.py` runs a straight extract → transform → load pipeline, orchestrating the modules in `src/`:
+
+1. **Extract** (`src/fred_client.py`) — pulls `NASDAQCOM` from FRED's keyless `fredgraph.csv` endpoint. The raw CSV is cached to `data/raw/nasdaqcom_<date>.csv`; a rerun on the same day reuses that file instead of re-fetching. If the live fetch fails (offline, FRED down, bad response), `etl.py` falls back to the most recently cached raw file instead of crashing, and only raises if no cache exists at all — any days that fallback can't cover simply show up as flagged `missing_on_trading_day` rows later.
+2. **Transform** (`src/calendar_validation.py`, `src/features.py`) — cross-checks FRED's observations against the actual NASDAQ trading calendar (`pandas_market_calendars`), splitting them into a clean series and a flagged set (missing days, empty values, values on non-trading days). The clean series is then enriched with the seasonal feature columns (turn-of-month, pre-holiday, half-year period, Santa Claus window) that every claim in the app is built from.
+3. **Load** — writes `data/processed/nasdaq_daily.csv` (clean + enriched), `nasdaq_flagged_dates.csv`, and `nasdaq_validation_summary.json`.
+4. **Analytics + presentation** (`src/insights.py`, `app.py`) — `insights.py` holds the two shared aggregations (group means, per-year excess return vs. baseline) that `app.py` renders as metrics and charts, one tab per claim.
+
+## Assumptions
+
+- `NASDAQCOM` (FRED's NASDAQ Composite index series) is used as "the NASDAQ index" — not a total-return series, so dividends aren't reflected in daily returns.
+- The NASDAQ market calendar (`pandas_market_calendars`) is treated as ground truth for which dates should have trading activity; FRED's own data is validated against it, not the other way around.
+- Each of the six calendar effects is defined by a fixed rule (e.g. "last trading day of month + first three of next") rather than fit to the data, so the effect windows are the same every year.
+- 30 years of lookback is a fixed, hardcoded window (`LOOKBACK_YEARS` in `etl.py`), not a configurable parameter.
+
+## AI Usage
+
+This project was built collaboratively with an AI assistant; full unedited transcripts are in `ai_transcript/`. Topic selection (`chat_transcript.txt`) was done in the Claude Desktop app; all code planning and generation was done with Claude Code, mostly in plan mode with edits accepted manually where needed.
+
+- `chat_transcript.txt` — topic selection and choosing a free public API.
+- `etl_planning_and_impl.txt` — designing and implementing the extract/validate/feature pipeline.
+- `streamlit_planning_and_impl.txt` — designing and implementing the dashboard.
+- `test_generation.txt` — generating the unit test suite.
+- `add_additional_graph_for_better_insights.txt` — adding the per-year breakdown chart.
+
+The AI proposed the data source, pipeline design, and code; I reviewed, tested, and directed each step (e.g. the calendar-validation case table and the per-year truncation logic came out of iterating on edge cases together). The statistical read of the results — that none of the six claims clear a significance threshold — was a deliberate check I asked for after seeing the raw gaps, to avoid overstating what the data shows.
+
+The finished project was also reviewed jointly by me and Claude Code's review agent, prompted with the assignment's own requirements (extraction, transformation, data quality, analytics, Streamlit app, documentation) as the review criteria; that pass is what surfaced the API error handling and this README's Architecture/Assumptions/AI Usage sections as gaps, which were then addressed.
+
+The test suite (`tests/`) was written by Claude largely on autopilot, given a brief and left to work with little interference beyond a correctness check of the resulting logic. In my experience Claude tends to overkill test coverage rather than underdo it, which for a suite like this is a safe direction to err in.
+
 ## Setup
 
 1. Create and activate a virtual environment:
@@ -44,7 +76,7 @@ NASDAQ daily index data, spanning roughly the last 30 years.
 
 ## Notes
 
-- Raw data is cached in `data/raw/` to avoid unnecessary API calls.
+- Raw data is cached in `data/raw/` to avoid unnecessary API calls, and doubles as an offline fallback if FRED is unreachable (see Architecture above).
 - Processed outputs consumed by the Streamlit app live in `data/processed/`.
 - The full AI-assisted development conversation is archived in `ai_transcript/`.
 

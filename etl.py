@@ -10,11 +10,17 @@ import pandas as pd
 
 from src.calendar_validation import get_valid_trading_days, validate
 from src.features import add_seasonal_features
-from src.fred_client import fetch_nasdaq_csv
+from src.fred_client import FredFetchError, fetch_nasdaq_csv
 
 RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
 LOOKBACK_YEARS = 30
+
+
+def _latest_cached_raw_file():
+    """Most recent nasdaqcom_*.csv in RAW_DIR, or None if none cached yet."""
+    candidates = sorted(RAW_DIR.glob("nasdaqcom_*.csv"))
+    return candidates[-1] if candidates else None
 
 
 def extract():
@@ -25,13 +31,24 @@ def extract():
 
     if raw_path.exists():
         print(f"Using cached raw file: {raw_path}")
-        raw_csv_text = raw_path.read_text()
-    else:
-        raw_csv_text = fetch_nasdaq_csv(start_date=start_date.isoformat())
-        RAW_DIR.mkdir(parents=True, exist_ok=True)
-        raw_path.write_text(raw_csv_text)
-        print(f"Fetched and cached raw file: {raw_path}")
+        return raw_path.read_text(), start_date.isoformat(), today.isoformat()
 
+    try:
+        raw_csv_text = fetch_nasdaq_csv(start_date=start_date.isoformat())
+    except FredFetchError as e:
+        fallback_path = _latest_cached_raw_file()
+        if fallback_path is None:
+            raise RuntimeError(
+                f"{e}\nNo previously cached raw data in {RAW_DIR}/ to fall back to "
+                "either — can't proceed. Check your network connection and retry."
+            ) from e
+        print(f"WARNING: live fetch failed ({e})")
+        print(f"Falling back to most recent cached raw file: {fallback_path}")
+        return fallback_path.read_text(), start_date.isoformat(), today.isoformat()
+
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    raw_path.write_text(raw_csv_text)
+    print(f"Fetched and cached raw file: {raw_path}")
     return raw_csv_text, start_date.isoformat(), today.isoformat()
 
 
