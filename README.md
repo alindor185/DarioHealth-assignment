@@ -63,16 +63,20 @@ This app sets out to prove or disprove a handful of these myths using 30 years o
 
 ### Results
 
-| # | Claim | Verdict |
-|---|-------|---------|
-| 1 | Turn-of-the-month | **True** — roughly 2x the returns of other days. |
-| 2 | Pre-holiday drift | **True** — the strongest effect observed, nearly 3x non-pre-holiday days. |
-| 3 | Sell in May / Halloween indicator | **True**, but with only a small gap between the two halves. |
-| 4 | September effect | **True** — September and February are the only two months with negative average returns over the last 30 years. |
-| 5 | January effect | **False**. |
-| 6 | Santa Claus rally | **True** — nearly 3.5x the return of the rest of the year. |
+| # | Claim | Verdict | Statistically significant? |
+|---|-------|---------|-----------------------------|
+| 1 | Turn-of-the-month | Direction confirmed — roughly 2x the mean return of other days. | No (t ≈ 1.05) |
+| 2 | Pre-holiday drift | Direction confirmed — the largest gap observed, nearly 3x non-pre-holiday days. | No (t ≈ 1.08) |
+| 3 | Sell in May / Halloween indicator | Direction confirmed, but the gap between the two halves is small. | No (t ≈ 0.33) |
+| 4 | September effect | Direction confirmed — September and February are the only two months with negative average returns over the last 30 years. | No (t ≈ -1.48) |
+| 5 | January effect | Not faded — January still outperforms the average of other months, contrary to the "priced away" expectation. | No (t ≈ 0.45) |
+| 6 | Santa Claus rally | Direction confirmed — nearly 3.5x the return of the rest of the year. | No (t ≈ 1.09) |
+
+Verdicts describe the *direction* of each gap (effect-group mean vs. baseline mean) as measured on this dataset — not statistical proof of an edge. Every gap above was checked with a Welch's t-test (effect group vs. baseline daily returns); **none clear the conventional |t| > 2 (p < 0.05) threshold**, so none of these can be called "true" anomalies in a rigorous sense — they're all statistically indistinguishable from noise at this sample size. Treat the table as "this direction is what the data leans toward," not "this edge is confirmed and tradeable."
 
 ### Caveats
 
-Looking back 30 years means the results can be skewed by a handful of outlier years. To account for this, the app includes a **per-year breakdown** chart, which makes it easy to spot recent trends and anomalies. A further improvement — out of scope given the time available — would be to weight recent years more heavily and normalize outliers.
+- **No significance testing beyond the table above.** The per-tab charts in the app itself show raw mean returns and per-year breakdowns without p-values or confidence intervals — the significance check above was done separately and isn't currently surfaced in the UI. A future iteration should compute and display it per tab (or a bootstrap confidence interval) so a reader doesn't have to take the "True/False" framing on faith.
+- **30 years means a handful of outlier years can move the average.** The app's **per-year breakdown** chart makes it easy to spot recent trends and anomalies. A further improvement — out of scope given the time available — would be to weight recent years more heavily and normalize outliers.
+- **Multiple comparisons.** Six claims were tested; at conventional significance thresholds you'd expect some false positives by chance alone even if no real effect existed anywhere. This is another reason to read the verdicts above as exploratory, not confirmatory.
 
