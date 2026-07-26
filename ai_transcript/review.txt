@@ -1,0 +1,563 @@
+╭─── Claude Code v2.1.206 ─────────────────────────────────────────────────────╮
+│                                                    │ Tips for getting        │
+│                 Welcome back Omri!                 │ started                 │
+│                                                    │ Run /init to create a … │
+│                       ▐▛███▜▌                      │ ─────────────────────── │
+│                      ▝▜█████▛▘                     │ What's new              │
+│                        ▘▘ ▝▝                       │ Added Claude Opus 5 (`… │
+│  Sonnet 5 · Claude Pro · shaked.omri@gmail.com's   │ Added `sandbox.network… │
+│  Organization                                      │ Added `DirectoryAdded`… │
+│              ~/DarioHealth-assignment              │ /release-notes for more │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+❯ /clear                                                                        
+
+❯ i want you to review the content of this repo. pay attention to the           
+  following: Extraction: Connect to the selected API, retrieve data, handle API 
+  errors, and persist raw data locally for                                      
+  reproducibility.                                                              
+  Transformation / ETL: Clean, normalize, join, aggregate, and model the data   
+  into analytical outputs that support                                          
+  the product use case.                                                         
+  Data Quality: Identify and surface meaningful data quality issues such as     
+  missing values, duplicates, invalid                                           
+  ranges, unexpected categories, API failures, or broken relationships.         
+  Analytics Layer: Create calculated metrics, summaries, trends, and/or         
+  segmentation logic relevant to the product                                    
+  you chose to build.                                                           
+  Streamlit Application: Build a Streamlit app that presents the data clearly,  
+  includes interactive filtering where                                          
+  relevant, and communicates insights in a way that a business stakeholder can  
+  understand.                                                                   
+  Documentation: Provide a clear README with setup, execution instructions,     
+  assumptions, architecture, AI                                                 
+  usage, and known limitations.                                                 
+
+⏺ I'll explore the repository structure and review the code against each of
+  these criteria.
+
+  Searched for 1 pattern, read 6 files (ctrl+o to expand)
+
+⏺ Now let me look at app.py and the tests.
+
+  Searched for 1 pattern, read 6 files, ran 4 shell commands (ctrl+o to expand)
+
+⏺ I've reviewed the full repo — code, tests, data outputs, and docs. Here's the
+  assessment against each requirement.
+
+  Overall
+
+  Solid, well-scoped implementation. Clean module boundaries (fred_client →
+  calendar_validation → features → insights → app), 68 passing unit tests
+  covering edge cases thoughtfully (truncated-year handling, season-year
+  boundary logic, the A–E validation case table), and a README with genuine
+  analytical findings (t-tests) rather than just describing the pipeline. This
+  reads like real, careful work, not padding.
+
+  Extraction (src/fred_client.py, etl.py:extract)
+  - Clean: no-key FRED endpoint, timeout=30, raise_for_status(), daily-cached
+  raw file for reproducibility/idempotency.
+  - Gap: no retry/backoff, and a failed fetch just raises and crashes etl.py
+  with a stack trace — no graceful handling or logging framework (just print).
+  For a keyless free API that's a reasonable scope call, but it's the one part
+  of "handle API errors" the README doesn't call out as a known limitation.
+
+  Transformation/ETL (src/calendar_validation.py, src/features.py)
+  - Genuinely good: cross-references FRED's raw series against NASDAQ's actual
+  trading calendar (pandas_market_calendars) rather than trusting the API's own
+  gaps, classified into a clear A–E case table. That's a real data-engineering
+  decision, not boilerplate.
+  - Seasonal feature engineering (turn-of-month, pre-holiday, half-year, Santa
+  Claus window, season-year for cross-year windows) is correct and well-tested.
+
+  Data Quality
+  - Present: missing values, empty values on trading days, values on non-trading
+  days — all flagged with counts in nasdaq_validation_summary.json (currently:
+  7546 clean / 2 flagged out of 7547 expected days).
+  - Gaps relative to the prompt's examples: no explicit duplicate-row detection
+  (raw dates are silently deduped via set(), never flagged), and no
+  invalid-range check (e.g., non-positive or absurd-jump close values) — a
+  single continuous index series makes "unexpected categories" not very
+  applicable here, so that one's a non-issue.
+
+  Analytics Layer (src/insights.py)
+  - Two clean, tested, reusable aggregations: group means (summarize_by_group)
+  and per-year excess-return-vs-baseline (summarize_excess_by_year), the latter
+  with a deliberate and well-reasoned edge-year-truncation guard. Backed up with
+  actual Welch's t-tests in the README rather than presenting raw gaps as
+  findings — this is the strongest part of the project.
+
+  Streamlit App (app.py)
+  - Six tabs, one per seasonality claim, each with metrics, a highlighted bar
+  chart, and a per-year strip plot showing the effect vs. baseline gap over
+  time. Interactivity is mostly navigational (tabs) rather than filter widgets —
+  there's no sidebar date-range or year-range filter, which is the one
+  "interactive filtering" gap against the brief.
+  - Note (already flagged honestly in the README's Caveats): the significance
+  testing shown in the README table isn't surfaced in the UI itself — a
+  stakeholder using only the app wouldn't see the "not statistically
+  significant" caveat that's crucial to interpreting the charts correctly.
+
+  Documentation (README.md)
+  - Has setup/run instructions, background/motivation, results table, and a
+  strong, honest Caveats section (multiple-comparisons, outlier years,
+  significance not in UI).
+  - Missing pieces relative to the brief: no explicit Architecture section (only
+  a file tree — no description of the extract→transform→load→app data flow), no
+  explicit Assumptions section, and no AI usage summary — ai_transcript/ is
+  referenced but the README never describes how AI was used (planning vs. code
+  generation vs. test generation) or the human's role in reviewing/editing it.
+
+  Bottom line
+
+  Core pipeline and analytics are strong and clearly the most-invested part. If
+  you want to shore this up before submitting, the highest-value fixes are: (1)
+  surface the significance caveat directly in the app UI, (2) add a short
+  Architecture/Assumptions/AI-usage section to the README, (3) add one
+  interactive filter (e.g., a year-range slider) to satisfy "interactive
+  filtering" more literally. Want me to implement any of these?
+
+✻ Churned for 1m 12s
+
+※ recap: Reviewing the DarioHealth NASDAQ seasonality project against the assignment brief; the pipeline, analytics, and tests are solid but the README lacks Architecture/Assumptions/AI-usage sections and the app has no significance caveat or filters. Next: decide whether I should implement those fixes. (disable recaps in /config)
+
+❯ i want to do #2. in addition, i realized that we don't handle api errors.     
+  what if we are offline? or get a bad response?                                
+
+⏺ I'll tackle both: proper API error handling with a stale-cache fallback, and
+  the README additions. Let me start with the error handling since the README
+  will need to describe it accurately.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(src/fred_client.py)
+  ⎿  Added 24 lines, removed 3 lines
+       5  import requests
+       6  
+       7  FREDGRAPH_URL = "https://fred.stlouisfed.org/graph/fredgraph.cs
+          v"
+       8 +EXPECTED_HEADER = "observation_date"                           
+       9  
+      10  
+      11 +class FredFetchError(Exception):                               
+      12 +    """Raised when FRED can't be reached, or responds with some
+         +thing unusable."""                                             
+      13 +                                                               
+      14 +                                                               
+      15  def fetch_nasdaq_csv(start_date: str, end_date: str | None = No
+          ne) -> str:
+      16      """Fetch raw NASDAQCOM daily observations as CSV text.
+      17  
+      18      start_date / end_date are 'YYYY-MM-DD' strings mapped to FR
+          ED's cosd/coed
+      19      (chart observation start/end date) query params. end_date d
+          efaults to the
+      20      latest available observation when omitted.
+      21 +                                                               
+      22 +    Raises FredFetchError for anything that keeps the caller fr
+         +om getting a                                                   
+      23 +    usable CSV: no network/DNS (offline), timeout, non-2xx stat
+         +us, or a 200                                                   
+      24 +    response whose body doesn't look like the expected CSV (FRE
+         +D occasionally                                                 
+      25 +    returns an HTML error page with a 200 status).             
+      26      """
+      27      params = {"id": "NASDAQCOM", "cosd": start_date}
+      28      if end_date:
+      29          params["coed"] = end_date
+      30  
+      21 -    response = requests.get(FREDGRAPH_URL, params=params, timeo
+         -ut=30)                                                         
+      22 -    response.raise_for_status()                                
+      23 -    return response.text                                       
+      31 +    try:                                                       
+      32 +        response = requests.get(FREDGRAPH_URL, params=params, t
+         +imeout=30)                                                     
+      33 +        response.raise_for_status()                            
+      34 +    except requests.exceptions.RequestException as e:          
+      35 +        raise FredFetchError(f"Could not reach FRED at {FREDGRA
+         +PH_URL}: {e}") from e                                          
+      36 +                                                               
+      37 +    text = response.text                                       
+      38 +    first_line = text.splitlines()[0] if text.strip() else ""  
+      39 +    if EXPECTED_HEADER not in first_line:                      
+      40 +        raise FredFetchError(                                  
+      41 +            f"FRED returned a response that doesn't look like t
+         +he expected CSV "                                              
+      42 +            f"(first 200 chars): {text[:200]!r}"               
+      43 +        )                                                      
+      44 +    return text                                                
+
+⏺ Now let's update etl.py to catch that error and fall back to the most recent
+  cached raw file rather than crashing:
+
+⏺ Update(etl.py)
+  ⎿  Added 33 lines, removed 7 lines
+      10  
+      11  from src.calendar_validation import get_valid_trading_days, val
+          idate
+      12  from src.features import add_seasonal_features
+      13 -from src.fred_client import fetch_nasdaq_csv                   
+      13 +from src.fred_client import FredFetchError, fetch_nasdaq_csv   
+      14  
+      15  RAW_DIR = Path("data/raw")
+      16  PROCESSED_DIR = Path("data/processed")
+      17  LOOKBACK_YEARS = 30
+      18  
+      19  
+      20 +def _latest_cached_raw_file():                                 
+      21 +    """Most recent nasdaqcom_*.csv in RAW_DIR (filenames are IS
+         +O dates, so they                                               
+      22 +    sort correctly as strings), or None if no raw data has ever
+         + been cached."""                                               
+      23 +    candidates = sorted(RAW_DIR.glob("nasdaqcom_*.csv"))       
+      24 +    return candidates[-1] if candidates else None              
+      25 +                                                               
+      26 +                                                               
+      27  def extract():
+      21 -    """Fetch raw NASDAQCOM CSV from FRED, reusing today's cache
+         -d copy if present."""                                          
+      28 +    """Fetch raw NASDAQCOM CSV from FRED, reusing today's cache
+         +d copy if present.                                             
+      29 +                                                               
+      30 +    If the live fetch fails (offline, FRED unreachable, bad/mal
+         +formed response),                                              
+      31 +    falls back to the most recently cached raw file instead of 
+         +crashing, so the                                               
+      32 +    pipeline can still run on stale-but-real data. Any trading 
+         +days between that                                              
+      33 +    stale file's last date and today will simply show up as fla
+         +gged                                                           
+      34 +    "missing_on_trading_day" rows later in validate() — an hone
+         +st signal of how                                               
+      35 +    stale the fallback is, not a bug. Only raises if no cache e
+         +xists at all.                                                  
+      36 +    """                                                        
+      37      today = date.today()
+      38      start_date = today.replace(year=today.year - LOOKBACK_YEARS
+          )
+      39      raw_path = RAW_DIR / f"nasdaqcom_{today.isoformat()}.csv"
+      40  
+      41      if raw_path.exists():
+      42          print(f"Using cached raw file: {raw_path}")
+      28 -        raw_csv_text = raw_path.read_text()                    
+      29 -    else:                                                      
+      43 +        return raw_path.read_text(), start_date.isoformat(), to
+         +day.isoformat()                                                
+      44 +                                                               
+      45 +    try:                                                       
+      46          raw_csv_text = fetch_nasdaq_csv(start_date=start_date.i
+          soformat())
+      31 -        RAW_DIR.mkdir(parents=True, exist_ok=True)             
+      32 -        raw_path.write_text(raw_csv_text)                      
+      33 -        print(f"Fetched and cached raw file: {raw_path}")      
+      47 +    except FredFetchError as e:                                
+      48 +        fallback_path = _latest_cached_raw_file()              
+      49 +        if fallback_path is None:                              
+      50 +            raise RuntimeError(                                
+      51 +                f"{e}\nNo previously cached raw data in {RAW_DI
+         +R}/ to fall back to "                                          
+      52 +                "either — can't proceed. Check your network con
+         +nection and retry."                                            
+      53 +            ) from e                                           
+      54 +        print(f"WARNING: live fetch failed ({e})")             
+      55 +        print(f"Falling back to most recent cached raw file: {f
+         +allback_path}")                                                
+      56 +        return fallback_path.read_text(), start_date.isoformat(
+         +), today.isoformat()                                           
+      57  
+      58 +    RAW_DIR.mkdir(parents=True, exist_ok=True)                 
+      59 +    raw_path.write_text(raw_csv_text)                          
+      60 +    print(f"Fetched and cached raw file: {raw_path}")          
+      61      return raw_csv_text, start_date.isoformat(), today.isoforma
+          t()
+      62  
+      63  
+
+⏺ Now let's add tests for both the client-level error handling and the ETL
+  fallback logic, matching the project's existing test conventions:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Write(tests/test_fred_client.py)
+  ⎿  Wrote 60 lines to tests/test_fred_client.py
+       1 from unittest.mock import Mock, patch
+       2 
+       3 import pytest
+       4 import requests
+       5 
+       6 from src.fred_client import FredFetchError, fetch_nasdaq_csv
+       7 
+       8 
+       9 class TestFetchNasdaqCsv:
+      10     @patch("src.fred_client.requests.get")
+     … +72 lines (ctrl+o to expand)
+
+⏺ Write(tests/test_etl.py)
+  ⎿  User rejected write to tests/test_etl.py
+       1 from datetime import date
+       2 from unittest.mock import patch
+       3 
+       4 import pytest
+       5 
+       6 import etl
+       7 from src.fred_client import FredFetchError
+       8 
+       9 
+      10 class _FixedDate(date):
+     … +75 lines
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(src/fred_client.py)  ⎿  Removed 5 lines
+      18      start_date / end_date are 'YYYY-MM-DD' strings mapped to FR
+          ED's cosd/coed
+      19      (chart observation start/end date) query params. end_date d
+          efaults to the
+      20      latest available observation when omitted.
+      21 -                                                               
+      22 -    Raises FredFetchError for anything that keeps the caller fr
+         -om getting a                                                   
+      23 -    usable CSV: no network/DNS (offline), timeout, non-2xx stat
+         -us, or a 200                                                   
+      24 -    response whose body doesn't look like the expected CSV (FRE
+         -D occasionally                                                 
+      25 -    returns an HTML error page with a 200 status).             
+      21      """
+      22      params = {"id": "NASDAQCOM", "cosd": start_date}
+      23      if end_date:
+
+⏺ Now let's trim the etl.py docstring similarly.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(etl.py)
+  ⎿  Added 2 lines, removed 11 lines
+      18  
+      19  
+      20  def _latest_cached_raw_file():
+      21 -    """Most recent nasdaqcom_*.csv in RAW_DIR (filenames are IS
+         -O dates, so they                                               
+      22 -    sort correctly as strings), or None if no raw data has ever
+         - been cached."""                                               
+      21 +    """Most recent nasdaqcom_*.csv in RAW_DIR, or None if none 
+         +cached yet."""                                                 
+      22      candidates = sorted(RAW_DIR.glob("nasdaqcom_*.csv"))
+      23      return candidates[-1] if candidates else None
+      24  
+      25  
+      26  def extract():
+      28 -    """Fetch raw NASDAQCOM CSV from FRED, reusing today's cache
+         -d copy if present.                                             
+      29 -                                                               
+      30 -    If the live fetch fails (offline, FRED unreachable, bad/mal
+         -formed response),                                              
+      31 -    falls back to the most recently cached raw file instead of 
+         -crashing, so the                                               
+      32 -    pipeline can still run on stale-but-real data. Any trading 
+         -days between that                                              
+      33 -    stale file's last date and today will simply show up as fla
+         -gged                                                           
+      34 -    "missing_on_trading_day" rows later in validate() — an hone
+         -st signal of how                                               
+      35 -    stale the fallback is, not a bug. Only raises if no cache e
+         -xists at all.                                                  
+      36 -    """                                                        
+      27 +    """Fetch raw NASDAQCOM CSV from FRED, reusing today's cache
+         +d copy if present."""                                          
+      28      today = date.today()
+      29      start_date = today.replace(year=today.year - LOOKBACK_YEARS
+          )
+      30      raw_path = RAW_DIR / f"nasdaqcom_{today.isoformat()}.csv"
+
+⏺ Now let me view the full extract() function to make sure the code itself (not
+  comments) still reads clean:
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ This looks good and lean now. Let me confirm before adding tests.
+
+⏺ User answered Claude's questions:
+  ⎿  · The error-handling logic (fetch failure → fall back to most recent cached
+     raw file → raise a clear RuntimeError only if no cache exists at all) is 
+     in place in etl.py and fred_client.py. Want me to also add tests for it, 
+     matching the existing test suite's coverage style? → Yes, add tests
+
+⏺ Adding the tests now, keeping them lean (no verbose docstrings, just test
+  names as documentation like the rest of the suite).
+
+⏺ Write(tests/test_fred_client.py)
+  ⎿  
+
+⏺ Write(tests/test_etl.py)
+  ⎿  Wrote 83 lines to tests/test_etl.py
+       1 from datetime import date
+       2 from unittest.mock import patch
+       3 
+       4 import pytest
+       5 
+       6 import etl
+       7 from src.fred_client import FredFetchError
+       8 
+       9 
+      10 class _FixedDate(date):
+     … +90 lines (ctrl+o to expand)
+
+⏺ Now let's run the full test suite to confirm everything passes:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 84 tests pass (68 original + 16 new). Now let's move to the README
+  additions — Architecture, Assumptions, and AI Usage sections.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(README.md)
+  ⎿  Added 28 lines
+      18  └── tests/                  # Tests
+      19  ```
+      20  
+      21 +## Architecture                                                
+      22 +                                                               
+      23 +`etl.py` runs a straight extract → transform → load pipeline, o
+         +rchestrating the modules in `src/`:                            
+      24 +                                                               
+      25 +1. **Extract** (`src/fred_client.py`) — pulls `NASDAQCOM` from 
+         +FRED's keyless `fredgraph.csv` endpoint. The raw CSV is cached 
+         +to `data/raw/nasdaqcom_<date>.csv`; a rerun on the same day reu
+         +ses that file instead of re-fetching. If the live fetch fails (
+         +offline, FRED down, bad response), `etl.py` falls back to the m
+         +ost recently cached raw file instead of crashing, and only rais
+         +es if no cache exists at all — any days that fallback can't cov
+         +er simply show up as flagged `missing_on_trading_day` rows late
+         +r.                                                             
+      26 +2. **Transform** (`src/calendar_validation.py`, `src/features.p
+         +y`) — cross-checks FRED's observations against the actual NASDA
+         +Q trading calendar (`pandas_market_calendars`), splitting them 
+         +into a clean series and a flagged set (missing days, empty valu
+         +es, values on non-trading days). The clean series is then enric
+         +hed with the seasonal feature columns (turn-of-month, pre-holid
+         +ay, half-year period, Santa Claus window) that every claim in t
+         +he app is built from.                                          
+      27 +3. **Load** — writes `data/processed/nasdaq_daily.csv` (clean +
+         + enriched), `nasdaq_flagged_dates.csv`, and `nasdaq_validation_
+         +summary.json`.                                                 
+      28 +4. **Analytics + presentation** (`src/insights.py`, `app.py`) —
+         + `insights.py` holds the two shared aggregations (group means, 
+         +per-year excess return vs. baseline) that `app.py` renders as m
+         +etrics and charts, one tab per claim.                          
+      29 +                                                               
+      30 +## Assumptions                                                 
+      31 +                                                               
+      32 +- `NASDAQCOM` (FRED's NASDAQ Composite index series) is used as
+         + "the NASDAQ index" — not a total-return series, so dividends a
+         +ren't reflected in daily returns.                              
+      33 +- The NASDAQ market calendar (`pandas_market_calendars`) is tre
+         +ated as ground truth for which dates should have trading activi
+         +ty; FRED's own data is validated against it, not the other way 
+         +around.                                                        
+      34 +- Each of the six calendar effects is defined by a fixed rule (
+         +e.g. "last trading day of month + first three of next") rather 
+         +than fit to the data, so the effect windows are the same every 
+         +year.                                                          
+      35 +- 30 years of lookback is a fixed, hardcoded window (`LOOKBACK_
+         +YEARS` in `etl.py`), not a configurable parameter.             
+      36 +                                                               
+      37 +## AI Usage                                                    
+      38 +                                                               
+      39 +This project was built collaboratively with an AI assistant; fu
+         +ll unedited transcripts are in `ai_transcript/`:               
+      40 +                                                               
+      41 +- `chat_transcript.txt` — topic selection and choosing a free p
+         +ublic API.                                                     
+      42 +- `etl_planning_and_impl.txt` — designing and implementing the 
+         +extract/validate/feature pipeline.                             
+      43 +- `streamlit_planning_and_impl.txt` — designing and implementin
+         +g the dashboard.                                               
+      44 +- `test_generation.txt` — generating the unit test suite.      
+      45 +- `add_additional_graph_for_better_insights.txt` — adding the p
+         +er-year breakdown chart.                                       
+      46 +                                                               
+      47 +The AI proposed the data source, pipeline design, and code; I r
+         +eviewed, tested, and directed each step (e.g. the calendar-vali
+         +dation case table and the per-year truncation logic came out of
+         + iterating on edge cases together). The statistical read of the
+         + results — that none of the six claims clear a significance thr
+         +eshold — was a deliberate check I asked for after seeing the ra
+         +w gaps, to avoid overstating what the data shows.              
+      48 +                                                               
+      49  ## Setup
+      50  
+      51  1. Create and activate a virtual environment:
+
+⏺ Now let's update the Notes section to reflect the new offline-fallback
+  behavior, since that's a real, relevant capability change:
+
+⏺ Update(README.md)
+  ⎿  Added 1 line, removed 1 line
+      72  
+      73  ## Notes
+      74  
+      75 -- Raw data is cached in `data/raw/` to avoid unnecessary API ca
+         -lls.                                                           
+      75 +- Raw data is cached in `data/raw/` to avoid unnecessary API ca
+         +lls, and doubles as an offline fallback if FRED is unreachable 
+         +(see Architecture above).                                      
+      76  - Processed outputs consumed by the Streamlit app live in `data
+          /processed/`.
+      77  - The full AI-assisted development conversation is archived in 
+          `ai_transcript/`.
+      78  
+
+⏺ Let's do a final sanity pass — full test run and a compile check on everything
+  touched.
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ Update(README.md)
+  ⎿  Added 1 line, removed 1 line
+      36  
+      37  ## AI Usage
+      38  
+      39 -This project was built collaboratively with an AI assistant; fu
+         -ll unedited transcripts are in `ai_transcript/`:               
+      39 +This project was built collaboratively with an AI assistant; fu
+         +ll unedited transcripts are in `ai_transcript/`. Topic selectio
+         +n (`chat_transcript.txt`) was done in the Claude Desktop app; a
+         +ll code planning and generation was done with Claude Code, most
+         +ly in plan mode with edits accepted manually where needed.     
+      40  
+      41  - `chat_transcript.txt` — topic selection and choosing a free p
+          ublic API.
+      42  - `etl_planning_and_impl.txt` — designing and implementing the 
+          extract/validate/feature pipeline.
+
+⏺ Now let's run the final verification.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 84 tests pass and everything compiles clean.
+
+  Summary
+
+  API error handling:
+  - src/fred_client.py — wraps the request in FredFetchError, covering network
+  failures (offline), timeouts, non-2xx responses, and 200s with an unexpected
+  body (e.g. an HTML error page).
+  - etl.py — on fetch failure, falls back to the most recently cached raw file
+  in data/raw/ instead of crashing; raises a clear RuntimeError only if no cache
+  exists at all. Any days the stale fallback can't cover legitimately surface
+  as missing_on_trading_day in the existing validation summary.
+  - Added tests/test_fred_client.py and tests/test_etl.py (16 new tests)
+  covering offline, timeout, bad status, malformed body, and the
+  fallback/no-cache paths.
+
+  README: added Architecture (extract → transform → load →
+  analytics/presentation data flow), Assumptions (index proxy,
+  calendar-as-ground-truth, fixed effect windows, hardcoded lookback), and AI
+  Usage (which transcript covers which stage, Claude Desktop for topic selection
+  vs. Claude Code in plan mode for implementation, and what was
+  reviewed/directed vs. AI-proposed).
+
+✻ Crunched for 3m 14s
