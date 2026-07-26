@@ -1,0 +1,690 @@
+╭─── Claude Code v2.1.206 ─────────────────────────────────────────────────────╮
+│                                                    │ Tips for getting        │
+│                 Welcome back Omri!                 │ started                 │
+│                                                    │ Run /init to create a … │
+│                       ▐▛███▜▌                      │ ─────────────────────── │
+│                      ▝▜█████▛▘                     │ What's new              │
+│                        ▘▘ ▝▝                       │ Added Claude Opus 5 (`… │
+│  Sonnet 5 · Claude Pro · shaked.omri@gmail.com's   │ Added `sandbox.network… │
+│  Organization                                      │ Added `DirectoryAdded`… │
+│              ~/DarioHealth-assignment              │ /release-notes for more │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+❯ /plan                                                                         
+  ⎿  Enabled plan mode
+
+❯ i want to create tests for the app. help me plan them                         
+
+⏺ I'll start by exploring the codebase to understand the app's structure before
+  planning tests.
+
+  Searched for 3 patterns, read 2 files (ctrl+o to expand)
+
+⏺ Now let's look at the supporting modules that contain the actual logic:
+  src/insights.py, src/features.py, src/calendar_validation.py,
+  src/fred_client.py, and etl.py.
+
+  Read 5 files, ran 1 shell command (ctrl+o to expand)
+
+⏺ Plan(Design test suite implementation plan)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ I'll wait for the Plan agent's structured design before finalizing. While
+  that's running, let me check whether pytest is already installed in the venv
+  and confirm the Python version to inform config recommendations.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Neither pytest nor a mocking library is installed yet — both will need to be
+  added to requirements.txt. Now waiting for the Plan agent to finish designing
+  the concrete test suite structure.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Nothing test-relevant there. Now waiting on the Plan agent's output.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ This confirms the actual output schema matches what I read in the code. Now
+  I'll wait for the Plan agent.
+  ⎿  Error: `prompt` is required when `stop` is not true.
+
+⏺ I'll be notified automatically when the Plan agent finishes — no need to poll.
+  I'll pause here until then.
+
+✻ Sautéed for 1m 28s
+
+⏺ Agent "Design test suite implementation plan" finished · 2m 44s
+
+⏺ The Plan agent's design is thorough and well-reasoned. Before finalizing, I
+  want to confirm a couple of scope decisions with you.
+
+⏺ User answered Claude's questions:
+  ⎿  · How much of the suite should I build in this pass? → Core logic only (3 
+     files)
+     · app.py has almost no pure logic (_pct is the only non-Streamlit 
+     function). Should I also add a Streamlit AppTest-based smoke test that 
+     renders each tab and checks it doesn't crash? → No, skip UI testing 
+     (Recommended)
+     · Should I add pytest-cov and wire up a coverage report/threshold? → No, 
+     skip it (Recommended)
+
+⏺ Updated plan
+  ⎿  /plan to preview
+
+⏺ User approved Claude's plan
+  ⎿  Plan saved to: ~/.claude/plans/i-want-to-create-merry-feigenbaum.md · /plan
+     to edit
+     Test suite for core business logic (calendar_validation, features, 
+     insights)
+
+     Context
+
+     The repo has a tests/ folder with only a .gitkeep — no test framework is
+     wired up yet (no pytest in requirements.txt, no pytest config). The
+     project's actual analytical value lives in three small, pure-logic modules
+     that currently have zero test coverage:
+
+     - src/calendar_validation.py — classifies every date into a 5-case table
+     (clean vs. 3 flavors of flagged vs. silently-dropped) by cross-referencing
+     FRED's raw data against the NASDAQ trading calendar. Everything downstream
+     depends on this being right.
+     - src/features.py — derives all the calendar-anomaly feature columns
+     (turn-of-month, pre-holiday, half-year period, Santa Claus window, and
+     season_year). season_year was added in the current uncommitted diff and has
+     never been tested — a bug here would silently misgroup years and skew the
+     Sell-in-May and Santa Claus dashboard tabs.
+     - src/insights.py — new, untracked file. summarize_by_year's edge-trimming
+     logic (dropping a truncated first/last year so it doesn't read as a fake
+     outlier) is subtle and currently unverified.
+
+     These three are where an off-by-one or boundary bug would silently produce
+     wrong numbers rather than crash — exactly the risk tests are for. Per your
+     direction, this pass covers only these three files; fred_client.py, etl.py,
+     and app.py (Streamlit UI) are left for a later pass.
+
+     Test file layout
+
+     tests/
+       conftest.py                  # shared fixtures
+       test_calendar_validation.py
+       test_features.py
+       test_insights.py
+     pytest.ini                     # repo root, new
+
+     No tests/__init__.py needed — flat layout is pytest's own recommended
+     default.
+
+     Config & dependencies
+
+     - Add pytest (unpinned, matching the loose-pinning style already used for
+     streamlit/altair/requests) to requirements.txt.
+     - Add pytest.ini at repo root:
+     [pytest]
+     testpaths = tests
+     pythonpath = .
+     - pythonpath = . puts the repo root on sys.path so from 
+     src.calendar_validation import validate etc. work regardless of invocation
+     method. src/__init__.py already exists, so src is a proper package.
+     - No mocking library needed — these three modules are pure/offline (the one
+     pandas_market_calendars call is deterministic and requires no network).
+
+     Shared fixtures (tests/conftest.py)
+
+     1. valid_trading_days_case_table — small hand-built set of datetime.date,
+     used by the A–E case tests so they're decoupled from
+     pandas_market_calendars correctness.
+     2. raw_df_all_cases — hand-built raw_df (date/close) with one row
+     engineered per A–E case against fixture 1.
+     3. real_nasdaq_valid_days_nov_to_feb — real (offline)
+     get_valid_trading_days("2023-11-01", "2024-02-29") call, reused for
+     holiday-specific tests (Thanksgiving 2023-11-23, Christmas 2023-12-25, New
+     Year's 2024-01-01) and season-boundary tests.
+     4. clean_df_year_boundary (depends on #3) — one row per trading day in that
+     window with synthetic incrementing close prices, feeds test_features.py.
+     5. enriched_df_year_boundary —
+     add_seasonal_features(clean_df_year_boundary, 
+     real_nasdaq_valid_days_nov_to_feb), reused by test_features.py and
+     optionally test_insights.py for a realistic (non-synthetic) case.
+     6. insights_synthetic_multi_year_df — fully synthetic DataFrame with
+     explicit year/group_col/daily_return and deliberately controlled per-year
+     trading_days counts (truncated first/last year, thin interior year,
+     single-year, two-year), used only by test_insights.py so edge-trimming is
+     tested in isolation.
+
+     Test cases
+
+     tests/test_calendar_validation.py
+
+     get_valid_trading_days (real calls, no mocking):
+     - known holiday excluded, weekend excluded, returns set of datetime.date,
+     single-day range works.
+
+     validate — the A–E table, using fixtures 1–2:
+     - case A: trading day + value → in clean, not flagged
+     - case B: trading day missing from raw entirely → flagged
+     missing_on_trading_day
+     - case C: trading day present with NaN value → flagged
+     empty_value_on_trading_day
+     - case D: non-trading day present with NaN value → silently dropped (note:
+     this requires a row present with NaN, not simple absence)
+     - case E: non-trading day with a value → flagged
+     value_present_on_non_trading_day
+     - date absent from both raw and valid-days sets → never considered
+     (separate from case D)
+     - clean_df has only date/close, sorted by date
+     - flagged_df has date/issue_type
+     - summary has correct date range, counts, and flagged_counts matches a
+     Counter of flagged_df.issue_type
+     - all-clean input → empty flagged_df, zero flagged counts
+
+     tests/test_features.py
+
+     _is_pre_holiday:
+     - regular weekend gap → False; weekday holiday in the gap → True; next_date
+     is NaN (last row) → False; no gap (consecutive calendar day) → False;
+     holiday+weekend combined gap → True.
+
+     season_year (regression priority — currently untested):
+     - December → equals calendar year; January/April → equals previous calendar
+     year; May → equals calendar year (boundary just after rollback); a full
+     Nov(Y1)–Apr(Y2) window → every row shares one consistent season_year value.
+
+     trading_day_of_month / _from_end:
+     - 1-indexed within month; _from_end is 1 on the last trading day; resets to
+     1 across a month boundary.
+
+     is_turn_of_month:
+     - last trading day of month → True; first 3 trading days → True; 4th day →
+     False; mid-month → False.
+
+     half_year_period:
+     - Nov–Apr months → "Nov-Apr"; May–Oct months → "May-Oct"; April/May
+     boundary check.
+
+     is_santa_claus_window:
+     - last 5 trading days of December → True; 6th-to-last → False; first 2
+     trading days of January → True; 3rd day → False; other months → False.
+
+     daily_return:
+     - equals pct_change of close; first row is NaN.
+
+     Schema-lock regression (since insights.py/app.py depend on exact columns):
+     - add_seasonal_features returns exactly the 12 expected columns in order;
+     same row count as input; unsorted input produces date-sorted output.
+
+     tests/test_insights.py
+
+     summarize_by_group:
+     - mean + count per group; NaN value rows dropped and excluded from count;
+     custom value_col respected; single-group input → single-row result.
+
+     summarize_by_year (the subtle, previously-untested core, using fixture 6):
+     - truncated first year → dropped; truncated last year → dropped; both
+     truncated → both dropped
+     - thin interior (non-edge) year, e.g. a Sept-2001-style year, → kept even
+     below the 0.7 threshold
+     - edge year that meets the completeness threshold → kept
+     - only one year present → kept (guards a self-compare/division regression
+     where index 0 == len-1)
+     - exactly two years, only the first truncated → first dropped, second kept
+     (both indices are simultaneously "edge" with 2 years — easy to get wrong)
+     - filters to effect_value only before aggregating
+     - custom year_col (e.g. season_year) is respected
+     - custom min_year_completeness changes which years get dropped
+     - NaN value rows dropped before aggregation
+
+     Verification
+
+     - cd /Users/omrishaked/DarioHealth-assignment && .venv/bin/pip install 
+     pytest then .venv/bin/pytest -v — all new tests should pass.
+     - Confirm no network calls happen during the run (the suite should complete
+     fast and work offline).
+     - Spot-check that deliberately breaking one boundary condition (e.g.
+     changing <= to < in is_turn_of_month) causes the corresponding test to
+     fail, to sanity-check the tests aren't vacuous.
+
+⏺ Auto mode lets Claude handle permission prompts automatically — Claude
+  checks each tool call for risky actions and prompt injection before 
+  executing. Actions Claude identifies as safe are executed, while 
+  actions Claude identifies as risky are blocked and Claude may try a 
+  different approach. Ideal for long-running tasks. Sessions are 
+  slightly more expensive. Claude can make mistakes that allow harmful 
+  commands to run, it's recommended to only use in isolated 
+  environments. Shift+Tab to change mode.
+⏺ Update(requirements.txt)
+  ⎿  Added 1 line
+      5  requests
+      6  python-dotenv
+      7  pandas_market_calendars==4.3.3
+      8 +pytest                                                          
+
+⏺ Write(pytest.ini)
+  ⎿  Wrote 3 lines to pytest.ini
+      1 [pytest]
+      2 testpaths = tests
+      3 pythonpath = .
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Now I'll create the fixtures and test files, using fully self-contained
+  synthetic data (except for a couple of well-known real-calendar facts) so the
+  tests don't depend on my hand-verifying obscure calendar dates.
+
+⏺ Write(tests/conftest.py)
+  ⎿  Wrote 27 lines to tests/conftest.py
+      1 from datetime import date
+      2 
+      3 import pandas as pd
+      4 import pytest
+      5 
+      6 
+      7 @pytest.fixture
+      8 def valid_trading_days_case_table():
+      9     return {date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)}
+     … +21 lines (ctrl+o to expand)
+
+⏺ Write(tests/test_calendar_validation.py)
+  ⎿  Wrote 111 lines to tests/test_calendar_validation.py
+       1 from collections import Counter
+       2 from datetime import date
+       3 
+       5 
+       6 from src.calendar_validation import get_valid_trading_days, vali
+         date
+       7 
+       8 
+      10     def test_when_range_includes_known_holiday_expects_holiday_e
+         xcluded(self):
+     … +134 lines (ctrl+o to expand)
+
+⏺ Now the features tests:
+
+⏺ API Error: Connection closed mid-response. The response above may be 
+  incomplete.
+
+✻ Churned for 29m 9s
+
+❯ continue                                                                      
+
+⏺ Write(tests/test_features.py)
+  ⎿  Wrote 245 lines to tests/test_features.py
+       1 from datetime import date
+       2 
+       3 import pandas as pd
+       4 import pytest
+       5 
+       6 from src.features import _is_pre_holiday, add_seasonal_features
+       7 
+       8 EXPECTED_COLUMNS = [
+       9     "date",
+      10     "close",
+     … +266 lines (ctrl+o to expand)
+
+⏺ Now the insights tests:
+
+⏺ Write(tests/test_insights.py)
+  ⎿  Wrote 112 lines to tests/test_insights.py
+      1 import pandas as pd
+      2 import pytest
+      3 
+      4 from src.insights import summarize_by_group, summarize_by_year
+      5 
+      6 
+      7 def _group_df(rows):
+      8     """rows: list of (group, daily_return) tuples."""
+      9     return pd.DataFrame(rows, columns=["group", "daily_return"])
+     … +126 lines (ctrl+o to expand)
+
+⏺ Now let's remove the stale .gitkeep and run the full suite.
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+⏺ The src/insights.py file has changed since I first read it — the function
+  summarize_by_year no longer exists; it's now summarize_excess_by_year with
+  different logic (excess return over baseline, not just the effect group's own
+  mean). Let me check what else may have shifted and confirm this isn't a
+  caching artifact.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The source file changed while I was planning — summarize_by_year was renamed
+  to summarize_excess_by_year with different logic (per-year excess of effect
+  over baseline, via an inner join). Let me verify the exact output shape before
+  rewriting the insights tests.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ This confirms my read of the join behavior. Now I'll rewrite
+  tests/test_insights.py for the current API.
+
+⏺ Write(tests/test_insights.py)
+  ⎿  Added 55 lines, removed 26 lines
+      1  import pandas as pd
+      2  import pytest
+      3  
+      4 -from src.insights import summarize_by_group, summarize_by_year  
+      4 +from src.insights import summarize_by_group, summarize_excess_by
+        +_year                                                           
+      5  
+      6  
+      7  def _group_df(rows):
+     ...
+       9      return pd.DataFrame(rows, columns=["group", "daily_return"]
+          )
+      10  
+      11  
+      12 -def _multi_year_df(year_counts, effect_value="X", group_col="gr
+         -oup", year_col="year", other_group_counts=None):               
+      13 -    """Build a synthetic df with `count` rows of `effect_value`
+         - per year, plus                                                
+      14 -    optional rows of a different group value (to test that summ
+         -arize_by_year                                                  
+      15 -    filters them out)."""                                      
+      12 +def _multi_year_df(                                            
+      13 +    effect_counts,                                             
+      14 +    effect_value="X",                                          
+      15 +    baseline_value="Y",                                        
+      16 +    group_col="group",                                         
+      17 +    year_col="year",                                           
+      18 +    effect_return=0.02,                                        
+      19 +    baseline_return=0.01,                                      
+      20 +    baseline_count=100,                                        
+      21 +    years_without_baseline=None,                               
+      22 +):                                                             
+      23 +    """Build a synthetic df with `count` effect rows per year, 
+         +plus a fixed                                                   
+      24 +    number of baseline rows for every year unless listed in yea
+         +rs_without_baseline                                            
+      25 +    (summarize_excess_by_year inner-joins effect/baseline per y
+         +ear, so a year                                                 
+      26 +    missing one side drops out entirely)."""                   
+      27 +    years_without_baseline = years_without_baseline or set()   
+      28      rows = []
+      17 -    for year, count in year_counts.items():                    
+      18 -        rows.extend({year_col: year, group_col: effect_value, "
+         -daily_return": 0.01} for _ in range(count))                    
+      19 -    if other_group_counts:                                     
+      20 -        for year, count in other_group_counts.items():         
+      21 -            rows.extend({year_col: year, group_col: "OTHER", "d
+         -aily_return": 0.05} for _ in range(count))                     
+      29 +    for year, count in effect_counts.items():                  
+      30 +        rows.extend({year_col: year, group_col: effect_value, "
+         +daily_return": effect_return} for _ in range(count))           
+      31 +        if year not in years_without_baseline:                 
+      32 +            rows.extend(                                       
+      33 +                {year_col: year, group_col: baseline_value, "da
+         +ily_return": baseline_return}                                  
+      34 +                for _ in range(baseline_count)                 
+      35 +            )                                                  
+      36      return pd.DataFrame(rows)
+      37  
+      38  
+     ...
+       65          assert len(result) == 1
+       66  
+       67  
+       54 -class TestSummarizeByYear:                                    
+       68 +class TestSummarizeExcessByYear:                              
+       69      def test_when_first_year_is_truncated_expects_first_year_d
+           ropped(self):
+       70          df = _multi_year_df({2020: 30, 2021: 250, 2022: 250})
+       57 -        result = summarize_by_year(df, "group", "X")          
+       71 +        result = summarize_excess_by_year(df, "group", "X")   
+       72          assert list(result["year"]) == [2021, 2022]
+       73  
+       74      def test_when_last_year_is_truncated_expects_last_year_dro
+           pped(self):
+       75          df = _multi_year_df({2020: 250, 2021: 250, 2022: 40})
+       62 -        result = summarize_by_year(df, "group", "X")          
+       76 +        result = summarize_excess_by_year(df, "group", "X")   
+       77          assert list(result["year"]) == [2020, 2021]
+       78  
+       79      def test_when_first_and_last_years_both_truncated_expects_
+           both_dropped(self):
+       80          df = _multi_year_df({2020: 30, 2021: 250, 2022: 40})
+       67 -        result = summarize_by_year(df, "group", "X")          
+       81 +        result = summarize_excess_by_year(df, "group", "X")   
+       82          assert list(result["year"]) == [2021]
+       83  
+       84      def test_when_interior_year_is_thin_but_not_edge_expects_y
+           ear_kept(self):
+       85          df = _multi_year_df({2020: 250, 2021: 30, 2022: 250})
+       72 -        result = summarize_by_year(df, "group", "X")          
+       86 +        result = summarize_excess_by_year(df, "group", "X")   
+       87          assert list(result["year"]) == [2020, 2021, 2022]
+       88  
+       89      def test_when_edge_year_meets_completeness_threshold_expec
+           ts_year_kept(self):
+       90          df = _multi_year_df({2020: 200, 2021: 250, 2022: 250})
+       77 -        result = summarize_by_year(df, "group", "X")          
+       91 +        result = summarize_excess_by_year(df, "group", "X")   
+       92          assert list(result["year"]) == [2020, 2021, 2022]
+       93  
+       94      def test_when_only_one_year_present_expects_year_kept(self
+           ):
+       95          df = _multi_year_df({2020: 5})
+       82 -        result = summarize_by_year(df, "group", "X")          
+       96 +        result = summarize_excess_by_year(df, "group", "X")   
+       97          assert list(result["year"]) == [2020]
+       98  
+       99      def test_when_two_years_present_and_only_first_truncated_e
+           xpects_first_dropped_second_kept(self):
+      100          df = _multi_year_df({2020: 30, 2021: 250})
+       87 -        result = summarize_by_year(df, "group", "X")          
+      101 +        result = summarize_excess_by_year(df, "group", "X")   
+      102          assert list(result["year"]) == [2021]
+      103  
+       90 -    def test_expects_filters_to_effect_value_only(self):      
+       91 -        df = _multi_year_df({2020: 250, 2021: 250}, other_grou
+          -p_counts={2020: 999, 2021: 999})                              
+       92 -        result = summarize_by_year(df, "group", "X")          
+       93 -        assert list(result["trading_days"]) == [250, 250]     
+      104 +    def test_when_year_has_effect_rows_but_no_baseline_rows_ex
+          +pects_year_dropped(self):                                     
+      105 +        df = _multi_year_df({2020: 50, 2021: 250}, years_witho
+          +ut_baseline={2020})                                           
+      106 +        result = summarize_excess_by_year(df, "group", "X")   
+      107 +        assert list(result["year"]) == [2021]                 
+      108  
+      109 +    def test_expects_effect_and_baseline_means_computed_separa
+          +tely(self):                                                   
+      110 +        rows = (                                              
+      111 +            [{"year": 2020, "group": "X", "daily_return": 0.02
+          +}] * 10                                                       
+      112 +            + [{"year": 2020, "group": "Y", "daily_return": -0
+          +.01}] * 5                                                     
+      113 +            + [{"year": 2020, "group": "Z", "daily_return": 0.
+          +5}] * 3  # also baseline: group != "X"                        
+      114 +        )                                                     
+      115 +        df = pd.DataFrame(rows)                               
+      116 +        result = summarize_excess_by_year(df, "group", "X")   
+      117 +        row = result.iloc[0]                                  
+      118 +        assert row["mean_return_effect"] == pytest.approx(0.02
+          +)                                                             
+      119 +        expected_baseline = (5 * -0.01 + 3 * 0.5) / 8         
+      120 +        assert row["mean_return_baseline"] == pytest.approx(ex
+          +pected_baseline)                                              
+      121 +        assert row["trading_days"] == 10  # effect-only count,
+          + not effect+baseline                                          
+      122 +        assert row["excess_return"] == pytest.approx(row["mean
+          +_return_effect"] - row["mean_return_baseline"])               
+      123 +                                                              
+      124      def test_when_custom_year_col_specified_expects_uses_that_
+           column(self):
+      125          df = _multi_year_df({2020: 250, 2021: 250}, year_col="
+           season_year")
+       97 -        result = summarize_by_year(df, "group", "X", year_col=
+          -"season_year")                                                
+      126 +        result = summarize_excess_by_year(df, "group", "X", ye
+          +ar_col="season_year")                                         
+      127          assert list(result["year"]) == [2020, 2021]
+      128  
+      129      def test_when_custom_min_year_completeness_expects_differe
+           nt_threshold_applied(self):
+      130          df = _multi_year_df({2020: 100, 2021: 250, 2022: 250})
+      102 -        default_result = summarize_by_year(df, "group", "X")  
+      103 -        lenient_result = summarize_by_year(df, "group", "X", m
+          -in_year_completeness=0.3)                                     
+      131 +        default_result = summarize_excess_by_year(df, "group",
+          + "X")                                                         
+      132 +        lenient_result = summarize_excess_by_year(df, "group",
+          + "X", min_year_completeness=0.3)                              
+      133          assert 2020 not in list(default_result["year"])
+      134          assert 2020 in list(lenient_result["year"])
+      135  
+     ...
+      137          df = _multi_year_df({2020: 3})
+      138          nan_rows = pd.DataFrame([{"year": 2020, "group": "X", 
+           "daily_return": float("nan")}] * 2)
+      139          df = pd.concat([df, nan_rows], ignore_index=True)
+      111 -        result = summarize_by_year(df, "group", "X")          
+      140 +        result = summarize_excess_by_year(df, "group", "X")   
+      141          assert result.iloc[0]["trading_days"] == 3
+
+⏺ Now let's re-verify app.py and src/features.py haven't shifted further, then
+  run the full suite.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Good, features.py and calendar_validation.py still match what I tested. Now
+  let's run the full suite.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 6 failures are the same root cause: flagged_df["date"] holds plain
+  datetime.date objects (not pandas datetime64), so .dt.date isn't valid on it —
+  only clean_df["date"] is datetime64. Let me fix those assertions.
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      31      ):
+      32          clean_df, flagged_df, _ = validate(raw_df_all_cases, va
+          lid_trading_days_case_table)
+      33          assert date(2024, 1, 2) in set(clean_df["date"].dt.date
+          )
+      34 -        assert date(2024, 1, 2) not in set(flagged_df["date"].d
+         -t.date)                                                        
+      34 +        assert date(2024, 1, 2) not in set(flagged_df["date"]) 
+      35  
+      36      def test_case_b_trading_day_missing_from_raw_expects_flagge
+          d_missing_on_trading_day(
+      37          self, valid_trading_days_case_table, raw_df_all_cases
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      37          self, valid_trading_days_case_table, raw_df_all_cases
+      38      ):
+      39          _, flagged_df, _ = validate(raw_df_all_cases, valid_tra
+          ding_days_case_table)
+      40 -        row = flagged_df[flagged_df["date"].dt.date == date(202
+         -4, 1, 3)].iloc[0]                                              
+      40 +        row = flagged_df[flagged_df["date"] == date(2024, 1, 3)
+         +].iloc[0]                                                      
+      41          assert row["issue_type"] == "missing_on_trading_day"
+      42  
+      43      def test_case_c_trading_day_present_with_nan_expects_flagge
+          d_empty_value_on_trading_day(
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      44          self, valid_trading_days_case_table, raw_df_all_cases
+      45      ):
+      46          _, flagged_df, _ = validate(raw_df_all_cases, valid_tra
+          ding_days_case_table)
+      47 -        row = flagged_df[flagged_df["date"].dt.date == date(202
+         -4, 1, 4)].iloc[0]                                              
+      47 +        row = flagged_df[flagged_df["date"] == date(2024, 1, 4)
+         +].iloc[0]                                                      
+      48          assert row["issue_type"] == "empty_value_on_trading_day
+          "
+      49  
+      50      def test_case_d_non_trading_day_present_with_nan_expects_si
+          lently_dropped(
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      52      ):
+      53          clean_df, flagged_df, _ = validate(raw_df_all_cases, va
+          lid_trading_days_case_table)
+      54          assert date(2024, 1, 1) not in set(clean_df["date"].dt.
+          date)
+      55 -        assert date(2024, 1, 1) not in set(flagged_df["date"].d
+         -t.date)                                                        
+      55 +        assert date(2024, 1, 1) not in set(flagged_df["date"]) 
+      56  
+      57      def test_case_e_non_trading_day_with_value_expects_flagged_
+          value_present_on_non_trading_day(
+      58          self, valid_trading_days_case_table, raw_df_all_cases
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      58          self, valid_trading_days_case_table, raw_df_all_cases
+      59      ):
+      60          _, flagged_df, _ = validate(raw_df_all_cases, valid_tra
+          ding_days_case_table)
+      61 -        row = flagged_df[flagged_df["date"].dt.date == date(202
+         -4, 1, 6)].iloc[0]                                              
+      61 +        row = flagged_df[flagged_df["date"] == date(2024, 1, 6)
+         +].iloc[0]                                                      
+      62          assert row["issue_type"] == "value_present_on_non_tradi
+          ng_day"
+      63  
+      64      def test_when_date_absent_from_both_raw_and_valid_days_expe
+          cts_not_considered_at_all(
+
+⏺ Update(tests/test_calendar_validation.py)
+  ⎿  Added 1 line, removed 1 line
+      65          self, valid_trading_days_case_table, raw_df_all_cases
+      66      ):
+      67          _, flagged_df, summary = validate(raw_df_all_cases, val
+          id_trading_days_case_table)
+      68 -        assert date(2024, 1, 5) not in set(flagged_df["date"].d
+         -t.date)                                                        
+      68 +        assert date(2024, 1, 5) not in set(flagged_df["date"]) 
+      69          assert summary["flagged_total"] == len(flagged_df)
+      70  
+      71      def test_clean_df_expects_only_date_and_close_columns_sorte
+          d_by_date(
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ All 68 tests pass. Now let's sanity-check the tests aren't vacuous by
+  deliberately breaking one boundary condition.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The test caught the injected bug correctly, and src/features.py has been
+  restored. Let's confirm the full suite is green again and check final status.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ src/features.py diff matches the original season_year addition only (4
+  insertions), confirming a clean restore. All 68 tests pass.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Done. 68 tests, all passing, covering the three core logic modules:
+
+  - tests/test_calendar_validation.py — the A–E date-classification cases plus
+  get_valid_trading_days boundary checks against real NASDAQ holidays.
+  - tests/test_features.py — season_year (the untested rollover added in the
+  current diff), turn-of-month, Santa Claus window, half-year period,
+  pre-holiday detection, and a schema-lock on the 12 output columns.
+  - tests/test_insights.py — summarize_by_group plus summarize_excess_by_year's
+  edge-trimming and inner-join logic.
+
+  One thing worth flagging: partway through, src/insights.py and app.py changed
+  on disk out from under me — summarize_by_year had been renamed to
+  summarize_excess_by_year with materially different logic (now computes
+  effect-minus-baseline excess return per year via an inner join, rather than
+  just the effect group's own mean). I adapted the test suite to match the
+  current version; if that file is still in flux, it's worth a look before
+  relying on this suite.
+
+  Also added pytest to requirements.txt and a pytest.ini at the repo root. Run
+  with .venv/bin/pytest -v.
+
+✻ Cooked for 3m 44s

@@ -27,6 +27,9 @@ def add_seasonal_features(clean_df: pd.DataFrame, valid_trading_days: set) -> pd
     df["daily_return"] = df["close"].pct_change()
     df["year"] = df["date"].dt.year
     df["month"] = df["date"].dt.month
+    # Groups Jan-Apr with the preceding Nov-Dec so a single Nov-Apr half (or
+    # Santa Claus window) isn't split across two calendar-year buckets.
+    df["season_year"] = df["year"] - (df["month"] <= 4).astype(int)
 
     month_groups = df.groupby(["year", "month"])
     df["trading_day_of_month"] = month_groups.cumcount() + 1
@@ -57,6 +60,7 @@ def add_seasonal_features(clean_df: pd.DataFrame, valid_trading_days: set) -> pd
             "daily_return",
             "year",
             "month",
+            "season_year",
             "trading_day_of_month",
             "trading_day_of_month_from_end",
             "is_turn_of_month",

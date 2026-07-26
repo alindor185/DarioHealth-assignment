@@ -1,0 +1,710 @@
+╭─── Claude Code v2.1.206 ─────────────────────────────────────────────────────╮
+│                                                    │ Tips for getting        │
+│                 Welcome back Omri!                 │ started                 │
+│                                                    │ Run /init to create a … │
+│                       ▐▛███▜▌                      │ ─────────────────────── │
+│                      ▝▜█████▛▘                     │ What's new              │
+│                        ▘▘ ▝▝                       │ Added Claude Opus 5 (`… │
+│  Sonnet 5 · Claude Pro · shaked.omri@gmail.com's   │ Added `sandbox.network… │
+│  Organization                                      │ Added `DirectoryAdded`… │
+│              ~/DarioHealth-assignment              │ /release-notes for more │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+❯ i want you to take a look at how we create our streamlit app. its purpose is  
+  to prove/disprove some myths/claims. i wonder, if what we did is good. for    
+  example, look at the Santa Claus rally one. how do we make sure that the data 
+  is good? that we don't have some extreme year that's changing the whole       
+  graph?                                                                        
+
+  Read 3 files, listed 2 directories, ran 3 shell commands (ctrl+o to expand)
+
+⏺ Good question — and the numbers back up the concern. Right now
+  summarize_by_group (src/insights.py:6) just pools every matching daily return
+  across all 30 years into one mean, and the app shows only that pooled mean + a
+  trading-day count. There's no per-year breakdown, no variance/confidence
+  interval, and no check for whether one year is doing the work.
+
+  I checked the Santa Claus window directly: pooled mean daily return is +0.180%
+  across 30 years (210 days), but that's driven by a lot of dispersion — yearly
+  means range from +1.82% (2000) to -0.48% (2007) (std of yearly means ≈0.47%,
+  much bigger than the effect itself). Drop just the single best year (2000) and
+  the pooled mean falls to +0.123% — a ~30% haircut from one year. More
+  strikingly, 6 of the last 7 years (2021–2025, plus 2023) were negative, which
+  the 30-year pooled average completely hides — it reads as "still going strong"
+  when the recent regime looks like the effect has faded.
+
+  So: no, as built the app can't distinguish "robust anomaly" from "one wild
+  year plus noise," and the Santa Claus tab is a good example. The cheapest fix
+  is a per-year strip/box plot or leave-one-year-out sensitivity check next to
+  the pooled bar; the more rigorous fix is a bootstrap/t-test confidence
+  interval on the mean plus flagging if the effect's sign depends on including
+  specific outlier years. Want me to add one of these (I'd lean toward the
+  per-year distribution view — it's the most visually honest and reusable across
+  all six tabs since they share summarize_by_group)?
+
+✻ Worked for 45s
+
+※ recap: You're auditing the Streamlit myth-checker app's data rigor, starting with the Santa Claus rally tab. I found the effect is skewed by one outlier year (2000) and has reversed in recent years; next step is deciding whether to add a per-year distribution view to fix it. (disable recaps in /config)
+
+❯ how would a per-year strip/box plot or leave-one-year-out sensitivity check   
+  next to the pooled bar look like?                                             
+
+⏺ Skill(dataviz)
+  ⎿  Successfully loaded skill
+
+  Made 1 scratchpad edit +420, read 2 files, ran 1 shell command (ctrl+o to expand)
+
+⏺ Artifact(/private/tmp/claude-501/-Users-omrishaked-DarioHealth-assignment/fe4a
+          a8bb-ab36-44c7-974c-9d18dc356880/scratchpad/santa_claus_robustness.htm
+          l)
+  ⎿  Published ⧉ 
+     https://claude.ai/code/artifact/b7c1637c-0ccd-47ee-9f1b-64b69b5332a4
+
+⏺ Published a prototype using the real pipeline data: ⧉ 
+  https://claude.ai/code/artifact/b7c1637c-0ccd-47ee-9f1b-64b69b5332a4
+
+  Three panels, stacked as they'd sit on the Santa Claus Rally tab:
+
+  - A (today's chart) — the current pooled two-bar comparison, for reference.
+  - B (per-year strip plot) — one dot per year (1996–2025), colored blue/red by
+  sign, with an IQR band and the pooled mean as a dashed reference line. This is
+  where 2000 visibly pops out at +1.82%/day (~4× the median year), and where
+  the recent-years-turning-negative pattern becomes visible at a glance.
+  - C (leave-one-year-out) — recomputes the pooled mean 30 times, each excluding
+  one year, plotted against the full pooled mean. Every point sits close to the
+  line except 2000, which visibly drags the mean down by ~31% when removed —
+  that's the "is one year changing the whole graph" question answered directly.
+
+  Hover any dot/bar for exact values. Both panels reuse summarize_by_group's
+  underlying data, just grouped by season-year instead of pooled, plus a trivial
+  exclude-one-year loop for panel C.
+
+  If this direction looks right, implementing it for real means: adding a
+  year-grouped variant of summarize_by_group in src/insights.py, and extending
+  _render_binary_tab (or a new helper) to optionally render these two extra
+  charts — doable for all six tabs since they share the same aggregation
+  function, not just Santa Claus. Want me to build it into app.py?
+
+✻ Sautéed for 2m 44s
+
+❯ i would like to add the per year strip plot                                   
+
+⏺ User answered Claude's questions:
+  ⎿  · Should the per-year strip plot be added to just the Santa Claus Rally 
+     tab, or to all six tabs (they share the same _render_binary_tab / 
+     _render_month_tab helpers, so it's the same amount of work)? → All six tabs
+     (Recommended)
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Now let me implement. First, add a season_year column in features.py so the
+  Santa Claus window and the Nov–Apr half don't get split across two
+  calendar-year buckets:
+
+⏺ Update(src/features.py)
+  ⎿  Added 3 lines
+      27      df["daily_return"] = df["close"].pct_change()
+      28      df["year"] = df["date"].dt.year
+      29      df["month"] = df["date"].dt.month
+      30 +    # Groups Jan-Apr with the preceding Nov-Dec so a single Nov
+         +-Apr half (or                                                  
+      31 +    # Santa Claus window) isn't split across two calendar-year 
+         +buckets.                                                       
+      32 +    df["season_year"] = df["year"] - (df["month"] <= 4).astype(
+         +int)                                                           
+      33  
+      34      month_groups = df.groupby(["year", "month"])
+      35      df["trading_day_of_month"] = month_groups.cumcount() + 1
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(src/features.py)
+  ⎿  Added 1 line
+      60              "daily_return",
+      61              "year",
+      62              "month",
+      63 +            "season_year",                                     
+      64              "trading_day_of_month",
+      65              "trading_day_of_month_from_end",
+      66              "is_turn_of_month",
+
+⏺ Now add the yearly aggregation helper in src/insights.py:
+⏺ Update(src/insights.py)
+  ⎿  Added 23 lines
+      11          .agg(mean_return="mean", trading_days="count")
+      12          .reset_index()
+      13      )
+      14 +                                                               
+      15 +                                                               
+      16 +def summarize_by_year(                                         
+      17 +    df: pd.DataFrame,                                          
+      18 +    group_col: str,                                            
+      19 +    effect_value,                                              
+      20 +    year_col: str = "year",                                    
+      21 +    value_col: str = "daily_return",                           
+      22 +) -> pd.DataFrame:                                             
+      23 +    """Mean return and trading-day count per year, restricted t
+         +o rows matching effect_value.                                  
+      24 +                                                               
+      25 +    Used to check whether a pooled effect (summarize_by_group) 
+         +is broad-based                                                 
+      26 +    across years or driven by one or two of them. Pass year_col
+         +="season_year"                                                 
+      27 +    for effects whose window spans a calendar year boundary (e.
+         +g. Nov-Apr,                                                    
+      28 +    Santa Claus) so a single occurrence isn't split across two 
+         +years.                                                         
+      29 +    """                                                        
+      30 +    subset = df[df[group_col] == effect_value].dropna(subset=[v
+         +alue_col])                                                     
+      31 +    return (                                                   
+      32 +        subset.groupby(year_col)[value_col]                    
+      33 +        .agg(mean_return="mean", trading_days="count")         
+      34 +        .reset_index()                                         
+      35 +        .rename(columns={year_col: "year"})                    
+      36 +    )                                                          
+
+⏺ Now update app.py to render the strip plot in both tab types:
+
+⏺ Update(app.py)
+  ⎿  Added 1 line, removed 1 line
+       8  import pandas as pd
+       9  import streamlit as st
+      10  
+      11 -from src.insights import summarize_by_group                    
+      11 +from src.insights import summarize_by_group, summarize_by_year 
+      12  
+      13  DATA_PATH = Path("data/processed/nasdaq_daily.csv")
+      14  SUMMARY_PATH = Path("data/processed/nasdaq_validation_summary.j
+          son")
+
+⏺ Update(app.py)
+  ⎿  Added 38 lines, removed 2 lines
+      52      )
+      53  
+      54  
+      55 -def _render_binary_tab(df, group_col, effect_value, effect_labe
+         -l, baseline_label, title, caption):                            
+      55 +def _strip_plot(yearly: pd.DataFrame, pooled_mean: float) -> al
+         +t.Chart:                                                       
+      56 +    points = (                                                 
+      57 +        alt.Chart(yearly)                                      
+      58 +        .mark_circle(size=70, stroke="white", strokeWidth=0.6) 
+      59 +        .encode(                                               
+      60 +            x=alt.X("year:O", title=None),                     
+      61 +            y=alt.Y("mean_return:Q", title="Mean daily return",
+         + axis=alt.Axis(format=".2%")),                                 
+      62 +            color=alt.condition(alt.datum.mean_return >= 0, alt
+         +.value("#1f77b4"), alt.value("#d62728")),                      
+      63 +            tooltip=["year:O", alt.Tooltip("mean_return:Q", for
+         +mat=".3%"), "trading_days"],                                   
+      64 +        )                                                      
+      65 +    )                                                          
+      66 +    rule = (                                                   
+      67 +        alt.Chart(pd.DataFrame({"pooled_mean": [pooled_mean]}))
+      68 +        .mark_rule(strokeDash=[4, 3], color="#888888")         
+      69 +        .encode(y="pooled_mean:Q")                             
+      70 +    )                                                          
+      71 +    return (rule + points).properties(height=220)              
+      72 +                                                               
+      73 +                                                               
+      74 +def _render_yearly_breakdown(df, group_col, effect_value, poole
+         +d_mean, year_col="year"):                                      
+      75 +    yearly = summarize_by_year(df, group_col, effect_value, yea
+         +r_col=year_col)                                                
+      76 +    st.altair_chart(_strip_plot(yearly, pooled_mean), use_conta
+         +iner_width=True)                                               
+      77 +    st.caption(                                                
+      78 +        "One dot per year — the pooled bar above averages acros
+         +s all of these. Blue dots sit "                                
+      79 +        "above zero, red below; the dashed line is the pooled m
+         +ean. Dots scattered on both "                                  
+      80 +        "sides of the line suggest a broad-based effect; a resu
+         +lt that depends on one or two "                                
+      81 +        "dots far from the rest is not."                       
+      82 +    )                                                          
+      83 +                                                               
+      84 +                                                               
+      85 +def _render_binary_tab(df, group_col, effect_value, effect_labe
+         +l, baseline_label, title, caption, year_col="year"):           
+      86      summary = summarize_by_group(df, group_col)
+      87      summary["label"] = summary[group_col].apply(lambda v: effec
+          t_label if v == effect_value else baseline_label)
+      88      effect_row = summary[summary[group_col] == effect_value].il
+          oc[0]
+     ...
+       95      st.altair_chart(_bar_chart(summary, "label", highlight=eff
+           ect_label), use_container_width=True)
+       96      st.caption(caption)
+       97  
+       98 +    st.markdown("**Per-year breakdown**")                     
+       99 +    _render_yearly_breakdown(df, group_col, effect_value, effe
+          +ct_row["mean_return"], year_col=year_col)                     
+      100  
+       69 -def _render_month_tab(monthly, target_month, title, caption): 
+      101 +                                                              
+      102 +def _render_month_tab(df, monthly, target_month, title, captio
+          +n):                                                           
+      103      display = monthly.copy()
+      104      display["label"] = display["month"].map(MONTH_NAMES)
+      105      display = display.sort_values("month")
+     ...
+      116      st.altair_chart(_bar_chart(display, "label", highlight=tar
+           get_label), use_container_width=True)
+      117      st.caption(caption)
+      118  
+      119 +    st.markdown("**Per-year breakdown**")                     
+      120 +    _render_yearly_breakdown(df, "month", target_month, target
+          +_row["mean_return"])                                          
+      121  
+      122 +                                                              
+      123  def main():
+      124      df = load_data()
+      125      summary = load_summary()
+
+⏺ Now update the six call sites in main():
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(app.py)
+  ⎿  Added 3 lines
+      177              "May-October",
+      178              "Sell in May / Halloween indicator",
+      179              "The November-April half-year has historically out
+           performed the May-October half-year.",
+      180 +            year_col="season_year",                           
+      181          )
+      182  
+      183      with tabs[3]:
+      184          _render_month_tab(
+      185 +            df,                                               
+      186              monthly,
+      187              9,
+      188              "September effect",
+     ...
+      192  
+      193      with tabs[4]:
+      194          _render_month_tab(
+      195 +            df,                                               
+      196              monthly,
+      197              1,
+      198              "January effect",
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(app.py)
+  ⎿  Added 1 line
+      210              "Santa Claus rally",
+      211              "The last five trading days of December plus the f
+           irst two of January have historically "
+      212              "shown above-average returns.",
+      213 +            year_col="season_year",                           
+      214          )
+      215  
+      216  
+
+⏺ Now regenerate the processed data so it includes the new season_year column,
+  then verify the app runs:
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+⏺ ETL reran using the cached raw file, no network fetch needed. Let's confirm
+  season_year landed and sanity-check the values against my earlier prototype
+  numbers:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ season_year correctly glues Dec 2024 + Jan 2025 into 2024, matching the
+  prototype. Now let's run the app and check the tabs render correctly:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ No import/runtime errors (that warning is expected outside streamlit run).
+  Let's actually launch it in a browser to check the strip plots render
+  correctly:
+
+⏺ Skill(run)
+  ⎿  Successfully loaded skill
+
+  Read 1 file, listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+⏺ Server is up. Let's drive it with the Chrome extension to check the tabs
+  render correctly.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+✻ Sautéed for 3m 26s
+
+❯ its working. i want to make sure that the Per-year breakdown is relevant for  
+  all claims                                                                    
+
+  Ran 1 shell command (ctrl+o to expand)
+⏺ Good question. Let me check the underlying numbers across all six tabs rather
+  than just eyeballing the charts.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Ran the actual per-year sample sizes for all six tabs. Good news: for four of 
+  six (Sell in May, September, January, Santa Claus) every year's dot has a
+  near-full sample size, including at the data's edges — because a month or a
+  Nov–Apr/Dec–Jan window is atomic: it either falls entirely inside the
+  dataset's date range or doesn't appear at all.
+
+  But two are broken: Turn of Month and Pre-Holiday group by plain calendar
+  year, and the dataset itself is partial at both ends (starts 1996-07-29, ends
+  2026-07-24, not full calendar years). So:
+
+  - Turn of month: 1996 dot = 23 days (vs. 48 normal, only 48%), 2026 dot = 28
+  days (58%)
+  - Pre-holiday: 1996 dot = 4 days (vs. 10 normal, 40%), 2026 dot = 6 days (60%)
+
+  Right now those two dots would sit on the chart looking like real "unusual
+  years" when they're actually just partial data — exactly the kind of artifact
+  this panel is supposed to catch, except self-inflicted. I'll fix it by
+  dropping a boundary year's dot from summarize_by_year only if it's both (a)
+  the first or last year in the group, and (b) its trading-day count is well
+  below the typical year (< 70% of the max) — this only trims true partial-edge
+  years and won't touch a legitimate low-sample interior year (e.g. September
+  2001, at 15/21 days from the 9/11 closures, stays in).
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(src/insights.py)
+  ⎿  Added 14 lines, removed 1 line
+      19      effect_value,
+      20      year_col: str = "year",
+      21      value_col: str = "daily_return",
+      22 +    min_year_completeness: float = 0.7,                        
+      23  ) -> pd.DataFrame:
+      24      """Mean return and trading-day count per year, restricted t
+          o rows matching effect_value.
+      25  
+     ...
+      27      across years or driven by one or two of them. Pass year_col
+          ="season_year"
+      28      for effects whose window spans a calendar year boundary (e.
+          g. Nov-Apr,
+      29      Santa Claus) so a single occurrence isn't split across two 
+          years.
+      30 +                                                               
+      31 +    The dataset itself starts and ends mid-year, so a group_col
+         + that recurs                                                   
+      32 +    many times a year (turn-of-month, pre-holiday) gets a trunc
+         +ated first                                                     
+      33 +    and/or last year with far fewer observations than a normal 
+         +year — that                                                    
+      34 +    reads as a wild outlier year when it's really just missing 
+         +months. Drop                                                   
+      35 +    the first/last year only, and only when it's well under a n
+         +ormal year's                                                   
+      36 +    count, so a genuinely thin interior year (e.g. September 20
+         +01) stays in.                                                  
+      37      """
+      38      subset = df[df[group_col] == effect_value].dropna(subset=[v
+          alue_col])
+      31 -    return (                                                   
+      39 +    yearly = (                                                 
+      40          subset.groupby(year_col)[value_col]
+      41          .agg(mean_return="mean", trading_days="count")
+      42          .reset_index()
+      43          .rename(columns={year_col: "year"})
+      44 +        .sort_values("year")                                   
+      45 +        .reset_index(drop=True)                                
+      46      )
+      47 +    is_edge = yearly.index.isin([0, len(yearly) - 1])          
+      48 +    is_truncated = yearly["trading_days"] < min_year_completene
+         +ss * yearly["trading_days"].max()                              
+      49 +    return yearly[~(is_edge & is_truncated)].reset_index(drop=T
+         +rue)                                                           
+
+⏺ Now let's verify it produces the right result across all six tabs, and add a
+  note in the caption about it:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Exactly as intended: Turn-of-month and Pre-holiday dropped their two truncated
+  boundary years (1996, 2026) and now every dot is a full year; the other four
+  tabs are untouched; and September 2001's genuinely thin (9/11-shortened) month
+  is still there since it's an interior year, not an edge artifact.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The app's running fresh at http://localhost:8501 with the fix applied —
+  refresh your browser tab and the Turn of Month / Pre-Holiday strip plots
+  should now start at 1997 and end at 2025 instead of showing those truncated
+  edge years.
+
+  Summary of what changed:
+  - src/features.py: added a season_year column (glues Dec+Jan and Nov–Apr
+  windows together so they don't split across calendar years).
+  - src/insights.py: added summarize_by_year(), which also drops truncated
+  boundary years (only at the edges, only when well below a normal year's sample
+  size) so partial dataset coverage at 1996/2026 doesn't masquerade as a real
+  outlier year.
+  - app.py: added _strip_plot() and wired a "Per-year breakdown" strip chart
+  into all six tabs, each dot colored by sign with a dashed pooled-mean
+  reference line.
+
+  Take a look and let me know if the strip plots look right on your end.
+
+✻ Cogitated for 2m 34s
+
+❯ but what im trying to understand is that some ofthe graphs are comparison     
+  between 2 periods. so what does the Per-year breakdown give me                
+
+⏺ You're right — good catch. Right now the strip plot only shows the effect
+  side's per-year mean (e.g., just Nov-Apr's yearly average) against a reference
+  line. For tabs like Sell in May, that doesn't test the actual claim, which is
+  a comparison: does Nov-Apr beat May-Oct, every year? A year could have
+  Nov-Apr look "fine" in isolation while May-Oct did just as well that year,
+  meaning there's no real edge — the current chart wouldn't show that.
+
+  The fix: each dot should be that year's gap (effect mean − baseline mean for
+  that same year), not just the effect mean in isolation. Let me rework it.
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(src/insights.py)
+  ⎿  Added 22 lines, removed 13 lines
+      13      )
+      14  
+      15  
+      16 -def summarize_by_year(                                         
+      16 +def summarize_excess_by_year(                                  
+      17      df: pd.DataFrame,
+      18      group_col: str,
+      19      effect_value,
+     ...
+      21      value_col: str = "daily_return",
+      22      min_year_completeness: float = 0.7,
+      23  ) -> pd.DataFrame:
+      24 -    """Mean return and trading-day count per year, restricted t
+         -o rows matching effect_value.                                  
+      24 +    """Per-year excess of the effect group's mean return over t
+         +hat same year's baseline                                       
+      25 +    (every other row of group_col that year) — i.e. the size of
+         + the claimed edge, per year.                                   
+      26  
+      26 -    Used to check whether a pooled effect (summarize_by_group) 
+         -is broad-based                                                 
+      27 -    across years or driven by one or two of them. Pass year_col
+         -="season_year"                                                 
+      28 -    for effects whose window spans a calendar year boundary (e.
+         -g. Nov-Apr,                                                    
+      29 -    Santa Claus) so a single occurrence isn't split across two 
+         -years.                                                         
+      27 +    Every one of the six claims is really a two-group compariso
+         +n (effect days vs.                                             
+      28 +    baseline days, or one month/half-year vs. the rest). A year
+         + where the effect                                              
+      29 +    group's own mean looks good tells you nothing if the baseli
+         +ne did just as well                                            
+      30 +    that year — the claim is about the gap, so that's what gets
+         + plotted per year,                                             
+      31 +    not the effect group's raw mean in isolation.              
+      32  
+      33 +    Pass year_col="season_year" for effects whose window spans 
+         +a calendar year                                                
+      34 +    boundary (e.g. Nov-Apr, Santa Claus) so a single occurrence
+         + isn't split                                                   
+      35 +    across two years.                                          
+      36 +                                                               
+      37      The dataset itself starts and ends mid-year, so a group_col
+           that recurs
+      38      many times a year (turn-of-month, pre-holiday) gets a trunc
+          ated first
+      33 -    and/or last year with far fewer observations than a normal 
+         -year — that                                                    
+      34 -    reads as a wild outlier year when it's really just missing 
+         -months. Drop                                                   
+      35 -    the first/last year only, and only when it's well under a n
+         -ormal year's                                                   
+      36 -    count, so a genuinely thin interior year (e.g. September 20
+         -01) stays in.                                                  
+      39 +    and/or last year with far fewer effect-group observations t
+         +han a normal                                                   
+      40 +    year — that reads as a wild outlier year when it's really j
+         +ust missing                                                    
+      41 +    months. Drop the first/last year only, and only when it's w
+         +ell under a                                                    
+      42 +    normal year's count, so a genuinely thin interior year (e.g
+         +. September                                                    
+      43 +    2001) stays in.                                            
+      44      """
+      38 -    subset = df[df[group_col] == effect_value].dropna(subset=[v
+         -alue_col])                                                     
+      45 +    d = df.dropna(subset=[value_col])                          
+      46 +    effect = d[d[group_col] == effect_value].groupby(year_col)[
+         +value_col].agg(mean_return="mean", trading_days="count")       
+      47 +    baseline = d[d[group_col] != effect_value].groupby(year_col
+         +)[value_col].agg(mean_return="mean")                           
+      48      yearly = (
+      40 -        subset.groupby(year_col)[value_col]                    
+      41 -        .agg(mean_return="mean", trading_days="count")         
+      49 +        effect.join(baseline, how="inner", lsuffix="_effect", r
+         +suffix="_baseline")                                            
+      50          .reset_index()
+      51          .rename(columns={year_col: "year"})
+      52          .sort_values("year")
+      53          .reset_index(drop=True)
+      54      )
+      55 +    yearly["excess_return"] = yearly["mean_return_effect"] - ye
+         +arly["mean_return_baseline"]                                   
+      56      is_edge = yearly.index.isin([0, len(yearly) - 1])
+      57      is_truncated = yearly["trading_days"] < min_year_completene
+          ss * yearly["trading_days"].max()
+      58      return yearly[~(is_edge & is_truncated)].reset_index(drop=T
+          rue)
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(app.py)
+  ⎿  Added 1 line, removed 1 line
+       8  import pandas as pd
+       9  import streamlit as st
+      10  
+      11 -from src.insights import summarize_by_group, summarize_by_year 
+      11 +from src.insights import summarize_by_group, summarize_excess_b
+         +y_year                                                         
+      12  
+      13  DATA_PATH = Path("data/processed/nasdaq_daily.csv")
+      14  SUMMARY_PATH = Path("data/processed/nasdaq_validation_summary.j
+          son")
+
+⏺ Update(app.py)
+  ⎿  Added 26 lines, removed 16 lines
+      52      )
+      53  
+      54  
+      55 -def _strip_plot(yearly: pd.DataFrame, pooled_mean: float) -> al
+         -t.Chart:                                                       
+      55 +def _strip_plot(yearly: pd.DataFrame, pooled_gap: float) -> alt
+         +.Chart:                                                        
+      56 +    zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=
+         +"#888888").encode(y="y:Q")                                     
+      57      points = (
+      58          alt.Chart(yearly)
+      59          .mark_circle(size=70, stroke="white", strokeWidth=0.6)
+      60          .encode(
+      61              x=alt.X("year:O", title=None),
+      61 -            y=alt.Y("mean_return:Q", title="Mean daily return",
+         - axis=alt.Axis(format=".2%")),                                 
+      62 -            color=alt.condition(alt.datum.mean_return >= 0, alt
+         -.value("#1f77b4"), alt.value("#d62728")),                      
+      63 -            tooltip=["year:O", alt.Tooltip("mean_return:Q", for
+         -mat=".3%"), "trading_days"],                                   
+      62 +            y=alt.Y("excess_return:Q", title="Excess return (ef
+         +fect − baseline, that year)", axis=alt.Axis(format=".2%")),    
+      63 +            color=alt.condition(alt.datum.excess_return >= 0, a
+         +lt.value("#1f77b4"), alt.value("#d62728")),                    
+      64 +            tooltip=[                                          
+      65 +                "year:O",                                      
+      66 +                alt.Tooltip("excess_return:Q", format=".3%", ti
+         +tle="excess vs. baseline"),                                    
+      67 +                alt.Tooltip("mean_return_effect:Q", format=".3%
+         +", title="effect mean"),                                       
+      68 +                alt.Tooltip("mean_return_baseline:Q", format=".
+         +3%", title="baseline mean"),                                   
+      69 +                "trading_days",                                
+      70 +            ],                                                 
+      71          )
+      72      )
+      73      rule = (
+      67 -        alt.Chart(pd.DataFrame({"pooled_mean": [pooled_mean]}))
+      74 +        alt.Chart(pd.DataFrame({"pooled_gap": [pooled_gap]}))  
+      75          .mark_rule(strokeDash=[4, 3], color="#888888")
+      69 -        .encode(y="pooled_mean:Q")                             
+      76 +        .encode(y="pooled_gap:Q")                              
+      77      )
+      71 -    return (rule + points).properties(height=220)              
+      78 +    return (zero + rule + points).properties(height=220)       
+      79  
+      80  
+      74 -def _render_yearly_breakdown(df, group_col, effect_value, poole
+         -d_mean, year_col="year"):                                      
+      75 -    yearly = summarize_by_year(df, group_col, effect_value, yea
+         -r_col=year_col)                                                
+      76 -    st.altair_chart(_strip_plot(yearly, pooled_mean), use_conta
+         -iner_width=True)                                               
+      81 +def _render_yearly_breakdown(df, group_col, effect_value, poole
+         +d_gap, year_col="year"):                                       
+      82 +    yearly = summarize_excess_by_year(df, group_col, effect_val
+         +ue, year_col=year_col)                                         
+      83 +    st.altair_chart(_strip_plot(yearly, pooled_gap), use_contai
+         +ner_width=True)                                                
+      84      st.caption(
+      78 -        "One dot per year — the pooled bar above averages acros
+         -s all of these. Blue dots sit "                                
+      79 -        "above zero, red below; the dashed line is the pooled m
+         -ean. Dots scattered on both "                                  
+      80 -        "sides of the line suggest a broad-based effect; a resu
+         -lt that depends on one or two "                                
+      81 -        "dots far from the rest is not."                       
+      85 +        "One dot per year: that year's effect-group mean minus 
+         +that same year's baseline mean — "                             
+      86 +        "i.e. the size of the claimed edge, not just the effect
+         + group's raw return. The solid "                               
+      87 +        "line is zero (no edge that year); the dashed line is t
+         +he pooled gap from the bars above. "                           
+      88 +        "Dots scattered above zero on both sides of the dashed 
+         +line suggest a broad-based effect; "                           
+      89 +        "a pooled gap propped up by one or two dots far from th
+         +e rest is not."                                                
+      90      )
+      91  
+      92  
+     ...
+      104      st.caption(caption)
+      105  
+      106      st.markdown("**Per-year breakdown**")
+       99 -    _render_yearly_breakdown(df, group_col, effect_value, effe
+          -ct_row["mean_return"], year_col=year_col)                     
+      107 +    pooled_gap = effect_row["mean_return"] - baseline_row["mea
+          +n_return"]                                                    
+      108 +    _render_yearly_breakdown(df, group_col, effect_value, pool
+          +ed_gap, year_col=year_col)                                    
+      109  
+      110  
+      111  def _render_month_tab(df, monthly, target_month, title, captio
+           n):
+     ...
+      126      st.caption(caption)
+      127  
+      128      st.markdown("**Per-year breakdown**")
+      120 -    _render_yearly_breakdown(df, "month", target_month, target
+          -_row["mean_return"])                                          
+      129 +    pooled_gap = target_row["mean_return"] - other_mean       
+      130 +    _render_yearly_breakdown(df, "month", target_month, pooled
+          +_gap)                                                         
+      131  
+      132  
+      133  def main():
+
+⏺ Now let's verify the new function works correctly across all six tabs,
+  particularly checking the Sell in May gap makes sense:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ This is much more revealing — e.g. Sell in May's actual year-by-year edge is
+  only positive in 16 of 30 years with a mean gap near zero, far weaker than the
+  pooled bars alone suggest. Let's restart the app and confirm it runs clean.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Clean, no errors. App's live at http://localhost:8501 — refresh and check the
+  Sell in May and Turn of Month tabs, since those changed the most.
+
+  What changed: each dot on the strip plot is now that year's effect mean minus 
+  that year's baseline mean (the gap the claim is actually about), not the
+  effect group's raw mean in isolation. A solid line at zero marks "no edge that
+  year"; the dashed line is the pooled gap from the bars above. This matters
+  most for the true two-period comparisons (Sell in May, Turn of Month,
+  Pre-Holiday) where "the effect days went up" is meaningless if the baseline
+  went up by the same amount that year — now you can see, e.g., Sell in May's
+  edge is actually positive in only 16 of 30 years with a near-zero average gap,
+  which the pooled bar chart alone hides.
+
+✻ Churned for 2m 16s
+
+※ recap: We're auditing whether your Streamlit myth-checking app hides shaky evidence behind pooled averages, and just added a per-year gap breakdown to all six tabs. Next: check the Sell in May and Turn of Month tabs in your browser to confirm the charts look right. (disable recaps in /config)

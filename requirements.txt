@@ -1,6 +1,8 @@
 streamlit
+altair
 pandas<2.0
 numpy<2.0
 requests
 python-dotenv
 pandas_market_calendars==4.3.3
+pytest
